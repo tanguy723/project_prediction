@@ -7,7 +7,9 @@ import matplotlib.pyplot as plt
 
 from sklearn.model_selection import train_test_split, KFold, cross_val_score
 from utils import codeNuance
-from models import CnnModel1, CnnModel2
+import models 
+from models import MyLittlePony1, MyLittlePony2
+from keras import ops
 
 def load_dataset_T2(data):
 
@@ -48,7 +50,7 @@ data_2015 = pd.read_excel('training_data_beta\data_14042026.xlsx')
 X, y = load_dataset_T2(data_2015)
     
 ###test cross validation : 
-
+###Evolution : Le mettre dans sa propre class/file.py avec d'autres entrainement
 def x_val_and_plot(usemodel, X, y):
     kf = KFold(n_splits= 5, shuffle= True, random_state=42)
 
@@ -86,17 +88,28 @@ def x_val_and_plot(usemodel, X, y):
     plt.show()
 
 
-def f_model(usemodel, X, y):
+def create_ia(usemodel, namemodel, X, y):
 
     model = usemodel
     optimizer = keras.optimizers.Adam(learning_rate=1e-3)
-
     model.compile(optimizer=optimizer, 
                 loss="categorical_crossentropy", 
                 metrics=['accuracy'])
     
     model.fit(X, y, epochs= 50)
 
-    return model
+    model.save(f'./IAs/{namemodel}.keras')
 
-x_val_and_plot(CnnModel1, X, y)
+"""def use_model_for_prediction(namemodel, target) :
+    model = keras.saving.load_model(namemodel)
+    pred = model.predict(target)
+
+    return pred
+
+print(use_model_for_prediction('./IAs/$numero1.keras', y))"""
+
+"""create_ia(MyLittlePony1(), "modelIA1", X, y)"""
+
+model = keras.saving.load_model('./IAs/modelIA1.keras')
+pred = model.predict(y)
+print(pred)
