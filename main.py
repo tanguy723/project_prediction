@@ -1,15 +1,19 @@
+import joblib
 import keras
 import numpy as np
 import pandas as pd
+from sklearn.metrics import confusion_matrix
 import tensorflow as tf
 
 import matplotlib.pyplot as plt
 
 from sklearn.model_selection import train_test_split, KFold, cross_val_score
+from sklearn.ensemble import RandomForestClassifier
+
 from utils import codeNuance
-import models 
-from models import MyLittlePony1, MyLittlePony2
-from keras import ops
+import keras_models 
+from keras_models import MyLittlePony1, MyLittlePony2
+
 
 def load_dataset_T2(data):
 
@@ -39,77 +43,99 @@ def load_dataset_T2(data):
 
     X = preprocess_data.drop(['Code nuance', 'annee', 'CodeDepartement', 'nom_departement', 'SecondTour'], axis = 1)
 
-    y = preprocess_data[['SecondTour']]
-    y= pd.get_dummies(y)
-
-
+    y = preprocess_data['SecondTour']
+    y = y.map({'Droite': 1, 'Gauche': 0})
     return X, y
 
 data_2015 = pd.read_excel('training_data_beta\data_14042026.xlsx')
 
 X, y = load_dataset_T2(data_2015)
     
-###test cross validation : 
-###Evolution : Le mettre dans sa propre class/file.py avec d'autres entrainement
-def x_val_and_plot(usemodel, X, y):
-    kf = KFold(n_splits= 5, shuffle= True, random_state=42)
 
+###RANDOM FOREST
+
+class RandyForest(RandomForestClassifier):
+    def __init__(self):
+        super().__init__(
+            n_estimators=100,
+            max_features=6,
+            random_state=42,
+            max_depth=2,
+        )
+
+
+def x_val_and_plot_for_rf(usemodel, X, y):
+    kf = KFold(n_splits=5, shuffle=True, random_state=42)
     cvscores = []
+    
     for train, test in kf.split(X, y):
         model = usemodel()
-
-        optimizer = keras.optimizers.Adam(learning_rate=1e-3)
-        model.compile(optimizer=optimizer, loss="categorical_crossentropy", metrics=['accuracy'])
-        model.fit(X.iloc[train], y.iloc[train], epochs= 50)
-
-        scores = model.evaluate(X.iloc[test], y.iloc[test], verbose=0)
-
-        print("%s: %.2f%%" % (model.metrics_names[1], scores[1]*100))
-        cvscores.append(scores[1] * 100)
-
+        
+        model.fit(X.iloc[train], y.iloc[train])
+        score = model.score(X.iloc[test], y.iloc[test])
+        acc = score * 100
+        print("accuracy: %.2f%%" % acc)
+        cvscores.append(acc)
+    
     print("%.2f%% (+/- %.2f%%)" % (np.mean(cvscores), np.std(cvscores)))
-
+    
     folds = range(1, len(cvscores) + 1)
-
-    plt.figure(figsize=(8,5))
-
-
+    plt.figure(figsize=(8, 5))
     plt.plot(folds, cvscores, marker='o', linestyle='-', color='b', label='Accuracy par fold')
-
     plt.axhline(y=np.mean(cvscores), color='r', linestyle='--', label='Moyenne')
-
     plt.title("Accuracy par Fold (Cross-Validation)")
     plt.xlabel("Fold")
     plt.ylabel("Accuracy (%)")
     plt.xticks(folds)
     plt.legend()
     plt.grid()
-
     plt.show()
 
 
 def create_ia(usemodel, namemodel, X, y):
+    model_final = usemodel()
+    model_final.fit(X, y)
+    joblib.dump(model_final, f"./IAs/skIAs/{namemodel}.pkl")
 
-    model = usemodel
-    optimizer = keras.optimizers.Adam(learning_rate=1e-3)
-    model.compile(optimizer=optimizer, 
-                loss="categorical_crossentropy", 
-                metrics=['accuracy'])
-    
-    model.fit(X, y, epochs= 50)
 
-    model.save(f'./IAs/{namemodel}.keras')
 
-"""def use_model_for_prediction(namemodel, target) :
-    model = keras.saving.load_model(namemodel)
-    pred = model.predict(target)
+def use_model_for_prediction_and_plot(namemodel, features, target) :
+    model = joblib.load(f'./IAs/skIAs/{namemodel}')
+    y_pred = model.predict(features)
 
-    return pred
+    if hasattr(target, 'ndim') and target.ndim == 2:
+        y_test = np.argmax(target.values, axis=1)
+    else:
+        y_test = target
 
-print(use_model_for_prediction('./IAs/$numero1.keras', y))"""
+    cm = confusion_matrix(y_test, y_pred)
 
-"""create_ia(MyLittlePony1(), "modelIA1", X, y)"""
+    # Affichage
+    fig, ax = plt.subplots(figsize=(6, 5))
 
-model = keras.saving.load_model('./IAs/modelIA1.keras')
-pred = model.predict(y)
-print(pred)
+    im = ax.imshow(cm, cmap="Blues")
+    plt.colorbar(im, ax=ax)
+
+    classes = ["Gauche", "Droite"]  
+    ax.set_xticks([0, 1])
+    ax.set_yticks([0, 1])
+    ax.set_xticklabels(classes)
+    ax.set_yticklabels(classes)
+    ax.set_xlabel("Prédit")
+    ax.set_ylabel("Réel")
+    ax.set_title("Matrice de confusion")
+
+    for i in range(2):
+        for j in range(2):
+            ax.text(j, i, str(cm[i, j]),
+                ha="center", va="center",
+                color="white" if cm[i, j] > cm.max() / 2 else "black",
+                fontsize=14)
+
+    plt.tight_layout()
+    plt.show()
+
+#x_val_and_plot_for_rf(RandyForest, X, y)
+create_ia(RandyForest, 'newRF', X, y)
+use_model_for_prediction_and_plot('newRF.pkl', X, y)
+
