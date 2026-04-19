@@ -2,6 +2,7 @@ import joblib
 import keras
 import numpy as np
 import pandas as pd
+from sklearn.impute import SimpleImputer
 from sklearn.metrics import confusion_matrix
 import tensorflow as tf
 
@@ -13,13 +14,15 @@ from sklearn.ensemble import RandomForestClassifier
 from utils import codeNuance
 import keras_models 
 from keras_models import MyLittlePony1, MyLittlePony2
+from imblearn.pipeline import Pipeline 
+from imblearn.over_sampling import SMOTE
 
 
 def load_dataset_T2(data):
 
     #TODO: créer la column 'Second Tour' avec les indications droite/gauche. Puis la set en y.
 
-    preprocess_data = data
+    preprocess_data = data.copy()
     add = []
 
     for i in range(len(preprocess_data)):
@@ -49,9 +52,6 @@ def load_dataset_T2(data):
 
 data_2015 = pd.read_excel('training_data_beta\data_14042026.xlsx')
 
-X, y = load_dataset_T2(data_2015)
-    
-
 ###RANDOM FOREST
 
 class RandyForest(RandomForestClassifier):
@@ -62,14 +62,30 @@ class RandyForest(RandomForestClassifier):
             random_state=42,
             max_depth=2,
         )
+### Applique smote
+def smote_pipeline(model):
+    return Pipeline([
+        ('smote', SMOTE(random_state=42)),
+        ('model', model())  
+    ])
 
 
-def x_val_and_plot_for_rf(usemodel, X, y):
+def x_val_and_plot_for_rf(usemodel, dataset, smote):
     kf = KFold(n_splits=5, shuffle=True, random_state=42)
     cvscores = []
+
+    X, y = load_dataset_T2(dataset)
+    X = X.dropna()
+    y = y.loc[X.index]
+
+    X = X.reset_index(drop=True)
+    y = y.reset_index(drop=True)
     
     for train, test in kf.split(X, y):
-        model = usemodel()
+        if smote == True:
+            model = smote_pipeline(usemodel)
+        elif smote == False :
+            model = usemodel()
         
         model.fit(X.iloc[train], y.iloc[train])
         score = model.score(X.iloc[test], y.iloc[test])
@@ -92,21 +108,40 @@ def x_val_and_plot_for_rf(usemodel, X, y):
     plt.show()
 
 
-def create_ia(usemodel, namemodel, X, y):
-    model_final = usemodel()
+def create_ia(usemodel, namemodel, dataset, smote):
+    X, y = load_dataset_T2(dataset)
+    X = X.dropna()
+    y = y.loc[X.index]
+
+    X = X.reset_index(drop=True)
+    y = y.reset_index(drop=True)
+    
+
+    if smote == True:
+        model_final = smote_pipeline(usemodel)
+    elif smote == False :
+        model_final = usemodel()
+
     model_final.fit(X, y)
     joblib.dump(model_final, f"./IAs/skIAs/{namemodel}.pkl")
 
 
 
-def use_model_for_prediction_and_plot(namemodel, features, target) :
-    model = joblib.load(f'./IAs/skIAs/{namemodel}')
-    y_pred = model.predict(features)
+def use_model_for_prediction_and_plot(namemodel, dataset) :
+    X, y = load_dataset_T2(dataset)
+    X = X.dropna()
+    y = y.loc[X.index]
 
-    if hasattr(target, 'ndim') and target.ndim == 2:
-        y_test = np.argmax(target.values, axis=1)
+    X = X.reset_index(drop=True)
+    y = y.reset_index(drop=True)
+    
+    model = joblib.load(f'./IAs/skIAs/{namemodel}')
+    y_pred = model.predict(X)
+
+    if hasattr(y, 'ndim') and y.ndim == 2:
+        y_test = np.argmax(y.values, axis=1)
     else:
-        y_test = target
+        y_test = y
 
     cm = confusion_matrix(y_test, y_pred)
 
@@ -135,7 +170,8 @@ def use_model_for_prediction_and_plot(namemodel, features, target) :
     plt.tight_layout()
     plt.show()
 
-#x_val_and_plot_for_rf(RandyForest, X, y)
-create_ia(RandyForest, 'newRF', X, y)
-use_model_for_prediction_and_plot('newRF.pkl', X, y)
+#x_val_and_plot_for_rf(RandyForest, data_2015, True)
+#create_ia(RandyForest, 'newRF2', data_2015, True)
+use_model_for_prediction_and_plot('newRF2.pkl', data_2015)
+
 
